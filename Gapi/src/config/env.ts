@@ -12,8 +12,8 @@ const EnvSchema = z
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters').optional(),
     LOCATION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     CORS_ORIGINS: z.string().default('*'),
-    SEED_LAT: z.coerce.number().min(-90).max(90).default(37.3349),
-    SEED_LNG: z.coerce.number().min(-180).max(180).default(-122.009),
+    SEED_LAT: z.coerce.number().min(-90).max(90).default(47.918656),
+    SEED_LNG: z.coerce.number().min(-180).max(180).default(106.930565),
     SEED_PASSWORD: z.string().min(6).default('campus123'),
     /** Firebase project whose phone-auth ID tokens we accept (not a secret). */
     FIREBASE_PROJECT_ID: z.string().min(1).default('gio-game-a335a'),

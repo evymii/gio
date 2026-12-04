@@ -9,12 +9,23 @@ struct CampusMapView: View {
     @State private var selected: Spot?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var error: String?
+    /// Last camera the user settled on — used by the +/− buttons.
+    @State private var camera: MapCamera?
+    /// Only auto-center once, so refreshes don't yank the map away from where the user dragged it.
+    @State private var centeredOnce = false
 
     private var onlineCount: Int { friends.filter(\.online).count }
 
     var body: some View {
-        Map(position: $position) {
-            UserAnnotation()
+        Map(position: $position, interactionModes: [.pan, .zoom, .rotate, .pitch]) {
+            UserAnnotation {
+                ZStack {
+                    Circle().fill(Theme.Colors.yellow.opacity(0.25)).frame(width: 44, height: 44)
+                    Circle().fill(Theme.Colors.yellow).frame(width: 20, height: 20)
+                        .overlay(Circle().stroke(.black, lineWidth: 3))
+                }
+                .accessibilityLabel("You")
+            }
             ForEach(spots) { spot in
                 let style = Theme.spotStyle(spot.type)
                 MapCircle(center: spot.coordinate, radius: spot.radiusMeters)
@@ -41,20 +52,25 @@ struct CampusMapView: View {
                 }
             }
         }
-        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
-        .mapControls { MapCompass() }
+        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .including([.university, .school, .library, .cafe, .restaurant, .park, .stadium, .museum, .theater])))
+        .mapControls { MapCompass(); MapPitchToggle() }
+        .onMapCameraChange(frequency: .onEnd) { camera = $0.camera; centerFirstTime() }
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) { header }
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    zoomButton("plus", factor: 0.5).accessibilityLabel("Zoom in")
+                    Rectangle().fill(Theme.Colors.line).frame(width: 28, height: 1)
+                    zoomButton("minus", factor: 2).accessibilityLabel("Zoom out")
+                }
+                .background(.black, in: Capsule())
                 NavigationLink { SpotsListView() } label: {
                     Image(systemName: "list.bullet").font(.system(size: 18, weight: .bold)).frame(width: 52, height: 52)
                         .foregroundStyle(Theme.Colors.text).background(.black, in: Circle())
                 }
                 .accessibilityLabel("All spots")
-                CircleButton(systemName: "location.fill", size: 52, fill: Theme.Colors.yellow) {
-                    withAnimation(.spring) { position = .userLocation(fallback: .automatic) }
-                }
+                CircleButton(systemName: "location.fill", size: 52, fill: Theme.Colors.yellow) { centerOnMe() }
                 .accessibilityLabel("My location")
             }
             .padding(Theme.Spacing.m)
@@ -68,7 +84,11 @@ struct CampusMapView: View {
                 try? await Task.sleep(for: .seconds(env.remote.mapRefreshSeconds))
             }
         }
-        .onChange(of: env.location.location == nil) { _, isNil in if !isNil { Task { await load() } } }
+        .onChange(of: env.location.location == nil, initial: true) { _, isNil in
+            guard !isNil else { return }
+            Task { await load() }
+            centerFirstTime()
+        }
         .onAppear { Telemetry.log(.mapOpen(spots: spots.count, friendsOnline: onlineCount)) }
         .errorAlert("Couldn't load the map", message: $error)
     }
@@ -89,7 +109,48 @@ struct CampusMapView: View {
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.top, 60)
         .padding(.bottom, 26)
-        .background(LinearGradient(colors: [.black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .background(LinearGradient(colors: [.black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
+    }
+
+    private func zoomButton(_ icon: String, factor: Double) -> some View {
+        Button { zoom(by: factor) } label: {
+            Image(systemName: icon).font(.system(size: 18, weight: .bold)).frame(width: 52, height: 52)
+                .foregroundStyle(Theme.Colors.text)
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    /// Camera height for the "my location" view. Smaller = closer; below ~250 m the camera ends up inside 3D buildings.
+    private static let meDistance: CLLocationDistance = 600
+    /// Tilt (degrees) so buildings show in 3D.
+    private static let mePitch: Double = 60
+
+    /// Centers on you once, as soon as both the map and a GPS fix are ready (setting the camera earlier gets ignored).
+    private func centerFirstTime() {
+        guard !centeredOnce, camera != nil, env.location.location != nil else { return }
+        centeredOnce = true
+        centerOnMe(animated: false)
+    }
+
+    /// Street-level view centered on you.
+    private func centerOnMe(animated: Bool = true) {
+        guard let me = env.location.location?.coordinate else {
+            env.location.requestPermission()
+            env.location.start()
+            position = .userLocation(fallback: .automatic)
+            return
+        }
+        let target = MapCameraPosition.camera(MapCamera(centerCoordinate: me, distance: Self.meDistance, heading: camera?.heading ?? 0, pitch: Self.mePitch))
+        if animated { withAnimation(.easeInOut(duration: 0.5)) { position = target } } else { position = target }
+    }
+
+    /// factor < 1 zooms in, > 1 zooms out. Clamped to roughly building … city scale.
+    private func zoom(by factor: Double) {
+        guard let c = camera else { return }
+        let distance = min(max(c.distance * factor, 250), 60_000)
+        withAnimation(.easeInOut(duration: 0.3)) {
+            position = .camera(MapCamera(centerCoordinate: c.centerCoordinate, distance: distance, heading: c.heading, pitch: c.pitch))
+        }
     }
 
     private func load() async {
@@ -100,7 +161,10 @@ struct CampusMapView: View {
                 spots = try await env.api.nearbySpots(at: center, radius: env.remote.mapSpotRadiusMeters)
             } else if let pos = try await env.api.dashboard(at: nil).position {
                 spots = try await env.api.nearbySpots(at: pos.coordinate, radius: env.remote.mapSpotRadiusMeters)
-                position = .region(MKCoordinateRegion(center: pos.coordinate, latitudinalMeters: 1200, longitudinalMeters: 1200))
+                if !centeredOnce {
+                    // Placeholder until GPS arrives; doesn't count as centering on you.
+                    position = .region(MKCoordinateRegion(center: pos.coordinate, latitudinalMeters: 1200, longitudinalMeters: 1200))
+                }
             }
             friends = try await f
         } catch APIError.sessionExpired {

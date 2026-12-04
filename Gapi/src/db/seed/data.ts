@@ -1,6 +1,6 @@
 /**
  * Starter content. Positions are offsets in meters (north, east) from the seed
- * centre (SEED_LAT/SEED_LNG; defaults to the iOS Simulator's default location),
+ * centre (SEED_LAT/SEED_LNG; defaults to the University of Finance and Economics, Ulaanbaatar),
  * so the whole campus can be moved anywhere by changing two env vars.
  */
 
