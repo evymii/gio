@@ -6,6 +6,7 @@ struct DashboardView: View {
     @Environment(\.selectTab) private var selectTab
     @State private var model = DashboardViewModel()
     @State private var selected: Spot?
+    @AppStorage(InAppMessages.mutedKey) private var announcementsMuted = false
 
     var body: some View {
         Group {
@@ -69,10 +70,29 @@ struct DashboardView: View {
             StackedTitle(primary: "Hi \(d.user.name.split(separator: " ").first.map(String.init) ?? d.user.name)",
                          secondary: Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)), size: 40)
             Spacer()
+            announcementsMenu
             Button { selectTab(.profile) } label: { AvatarView(avatar: d.user.avatar, name: d.user.name, size: 52) }
                 .buttonStyle(PressableStyle())
                 .accessibilityLabel("Profile")
         }
+    }
+
+    /// Bell: show the current In-App Messaging announcement again, or hide / show announcements.
+    private var announcementsMenu: some View {
+        Menu {
+            Button { InAppMessages.showAgain() } label: { Label("Show announcement", systemImage: "megaphone.fill") }
+            if announcementsMuted {
+                Button { InAppMessages.setMuted(false) } label: { Label("Show announcements", systemImage: "bell.fill") }
+            } else {
+                Button(role: .destructive) { InAppMessages.setMuted(true) } label: { Label("Hide announcements", systemImage: "bell.slash.fill") }
+            }
+        } label: {
+            ArrowBadge(systemName: announcementsMuted ? "bell.slash.fill" : "bell.fill",
+                       color: announcementsMuted ? Theme.Colors.surface2 : Theme.Colors.yellow,
+                       foreground: announcementsMuted ? Theme.Colors.textSecondary : Theme.Colors.ink, size: 52)
+        }
+        .accessibilityLabel(announcementsMuted ? "Announcements hidden" : "Announcements")
+        .padding(.trailing, 6)
     }
 
     /// Announcement set from Firebase Remote Config (`home_banner`).

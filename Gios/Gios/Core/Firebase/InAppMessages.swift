@@ -8,10 +8,37 @@ import FirebaseInstallations
 /// `check_in` / `quest_claim` (see Telemetry). Avoid `on_foreground`: it fires during the splash,
 /// while messages are still suppressed, so the message is skipped on a cold start.
 enum InAppMessages {
-    /// Keep messages away from login and the first-time "pick a name" step.
+    /// UserDefaults key for the player's "Hide announcements" choice (read by @AppStorage on Home).
+    static let mutedKey = "gios.announcements.muted"
+    static var isMuted: Bool { UserDefaults.standard.bool(forKey: mutedKey) }
+
+    private static var signedIn = false
+    private static var onboarding = false
+
+    /// Keep messages away from login, the first-time "pick a name" step, and players who muted them.
     static func update(signedIn: Bool, onboarding: Bool) {
+        self.signedIn = signedIn
+        self.onboarding = onboarding
+        apply()
+    }
+
+    /// The bell menu on Home: hide or show announcements (remembered across launches).
+    static func setMuted(_ muted: Bool) {
+        UserDefaults.standard.set(muted, forKey: mutedKey)
+        apply()
+    }
+
+    /// The bell menu's "Show announcement": unmutes, then fires the same trigger Home uses, so a
+    /// campaign triggered by `home_open` shows again (still subject to its frequency limit).
+    static func showAgain() {
+        setMuted(false)
         guard FirebaseApp.app() != nil else { return }
-        InAppMessaging.inAppMessaging().messageDisplaySuppressed = !signedIn || onboarding
+        InAppMessaging.inAppMessaging().triggerEvent("home_open")
+    }
+
+    private static func apply() {
+        guard FirebaseApp.app() != nil else { return }
+        InAppMessaging.inAppMessaging().messageDisplaySuppressed = !signedIn || onboarding || isMuted
     }
 
     #if DEBUG
