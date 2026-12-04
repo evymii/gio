@@ -7,6 +7,8 @@ struct DashboardView: View {
     @State private var model = DashboardViewModel()
     @State private var selected: Spot?
     @AppStorage(InAppMessages.mutedKey) private var announcementsMuted = false
+    @State private var showingAnnouncement = false
+    @State private var resetNotice = false
 
     var body: some View {
         Group {
@@ -38,13 +40,17 @@ struct DashboardView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(model.toast ?? "") }
         .sensoryFeedback(.success, trigger: model.toast)
+        .sheet(isPresented: $showingAnnouncement) { announcementSheet }
+        .alert("Campaigns reset", isPresented: $resetNotice) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Close Gios fully and open it again — Firebase campaigns will show again.") }
     }
 
     private func content(_ d: Dashboard) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 header(d).appear()
-                if !env.remote.homeBanner.isEmpty { banner(env.remote.homeBanner).appear(delay: 0.02) }
+                if !announcementsMuted, !env.remote.homeBanner.isEmpty { banner(env.remote.homeBanner).appear(delay: 0.02) }
                 today(d).appear(delay: 0.04)
                 statTiles(d).appear(delay: 0.08)
                 actions.appear(delay: 0.1)
@@ -80,12 +86,18 @@ struct DashboardView: View {
     /// Bell: show the current In-App Messaging announcement again, or hide / show announcements.
     private var announcementsMenu: some View {
         Menu {
-            Button { InAppMessages.showAgain() } label: { Label("Show announcement", systemImage: "megaphone.fill") }
+            Button { showAnnouncement() } label: { Label("Show announcement", systemImage: "megaphone.fill") }
             if announcementsMuted {
                 Button { InAppMessages.setMuted(false) } label: { Label("Show announcements", systemImage: "bell.fill") }
             } else {
                 Button(role: .destructive) { InAppMessages.setMuted(true) } label: { Label("Hide announcements", systemImage: "bell.slash.fill") }
             }
+            #if DEBUG
+            Divider()
+            Button { InAppMessages.resetShownCampaigns(); resetNotice = true } label: {
+                Label("Reset Firebase campaigns (debug)", systemImage: "arrow.counterclockwise")
+            }
+            #endif
         } label: {
             ArrowBadge(systemName: announcementsMuted ? "bell.slash.fill" : "bell.fill",
                        color: announcementsMuted ? Theme.Colors.surface2 : Theme.Colors.yellow,
@@ -93,6 +105,34 @@ struct DashboardView: View {
         }
         .accessibilityLabel(announcementsMuted ? "Announcements hidden" : "Announcements")
         .padding(.trailing, 6)
+    }
+
+    /// Our own announcement (Remote Config `home_banner`) re-shows on every tap; with no text set,
+    /// fall back to Firebase In-App Messaging (which only shows a campaign once per frequency window).
+    private func showAnnouncement() {
+        InAppMessages.setMuted(false)
+        if env.remote.homeBanner.isEmpty { InAppMessages.showAgain() } else { showingAnnouncement = true }
+    }
+
+    private var announcementSheet: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack {
+                LineBadge(icon: "megaphone.fill", color: Theme.Colors.ink, size: 52, foreground: Theme.Colors.yellow)
+                Spacer()
+                CircleButton(systemName: "xmark", size: 44, fill: Theme.Colors.ink.opacity(0.1), foreground: Theme.Colors.ink) {
+                    showingAnnouncement = false
+                }
+                .accessibilityLabel("Close")
+            }
+            Text(env.remote.homeBanner).font(Theme.Fonts.display(28)).foregroundStyle(Theme.Colors.ink)
+            Spacer(minLength: 0)
+            Button("Open map") { showingAnnouncement = false; selectTab(.map) }
+                .buttonStyle(PillButtonStyle(fill: Theme.Colors.ink))
+        }
+        .padding(Theme.Spacing.l)
+        .presentationDetents([.height(320)])
+        .presentationBackground(Theme.Colors.yellow)
+        .presentationCornerRadius(32)
     }
 
     /// Announcement set from Firebase Remote Config (`home_banner`).

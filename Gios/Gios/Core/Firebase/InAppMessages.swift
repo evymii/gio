@@ -36,6 +36,17 @@ enum InAppMessages {
         InAppMessaging.inAppMessaging().triggerEvent("home_open")
     }
 
+    #if DEBUG
+    /// Firebase shows each campaign once per frequency window and remembers it in these (SDK-internal)
+    /// UserDefaults keys. Clearing them makes campaigns eligible again after the app is reopened.
+    /// Debug/demo only — the key names belong to the Firebase SDK and may change.
+    static func resetShownCampaigns() {
+        let d = UserDefaults.standard
+        ["firebase-iam-message-impressions", "firebase-iam-last-impression-timestamp",
+         "firebase-iam-last-fetch-timestamp"].forEach(d.removeObject(forKey:))
+    }
+    #endif
+
     private static func apply() {
         guard FirebaseApp.app() != nil else { return }
         InAppMessaging.inAppMessaging().messageDisplaySuppressed = !signedIn || onboarding || isMuted
